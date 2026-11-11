@@ -287,6 +287,14 @@ class Bitbucket extends Controller
             ->where('pull_request_id', $context->pullRequestId)
             ->first();
 
+        if (! $found && $application->hasReachedPreviewDeploymentsLimit()) {
+            return [
+                'application' => $application->name,
+                'status' => 'skipped',
+                'message' => $application->previewDeploymentsLimitReachedMessage(),
+            ];
+        }
+
         if (! $found) {
             if ($application->build_pack === 'dockercompose') {
                 $pr_app = ApplicationPreview::create([

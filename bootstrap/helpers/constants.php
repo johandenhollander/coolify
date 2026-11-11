@@ -75,6 +75,7 @@ const DOCKER_LOGS_LOCAL_TIMEOUT = 45;
  * stopped or replaced container still ends with that container.
  */
 const CADDY_STREAM_CLOSE_DELAY = '24h';
+const MAX_PREVIEW_DEPLOYMENTS_LIMIT = 1000;
 
 /**
  * Responses that the Traefik compress middleware of Coolify must not compress. Traefik replaces the media
