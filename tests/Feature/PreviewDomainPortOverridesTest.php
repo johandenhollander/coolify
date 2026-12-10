@@ -1217,3 +1217,44 @@ it('routes every generated compose preview domain when a service has more than o
         ->and($routerRules->contains(fn (string $label): bool => str_contains($label, 'Host(`92.dev.example.com`)')))->toBeTrue()
         ->and($routerRules->contains(fn (string $label): bool => str_contains($label, 'Host(`92.www.dev.example.com`)')))->toBeTrue();
 });
+
+it('does not keep an application domain on a compose preview when it redeploys', function () {
+    $this->application->update([
+        'build_pack' => 'dockercompose',
+        'preview_url_template' => '{{pr_id}}.{{domain}}',
+        'docker_compose_raw' => "services:\n  frontend:\n    image: nginx:alpine\n  backend:\n    image: nginx:alpine\n",
+        'docker_compose_domains' => json_encode([
+            'frontend' => ['domain' => 'https://app.example.com'],
+            'backend' => ['domain' => ''],
+        ]),
+    ]);
+    // A webhook created the preview with the application domains, and the deployment job read it
+    // before the webhook replaced them with preview domains.
+    $preview = createPreviewForPortTests($this->application->fresh(), 6541, [
+        'docker_compose_domains' => json_encode([
+            'frontend' => ['domain' => 'https://app.example.com:8080'],
+            'backend' => ['domain' => 'https://custom.example.com'],
+        ]),
+    ]);
+
+    $preview->generate_preview_fqdn_compose(keepExistingDomains: true);
+
+    expect(json_decode($preview->fresh()->docker_compose_domains, true))->toBe([
+        'frontend' => ['domain' => 'https://6541.app.example.com'],
+        'backend' => ['domain' => 'https://custom.example.com'],
+    ]);
+});
+
+it('does not keep the application domain on a preview when it redeploys', function () {
+    $this->application->update([
+        'fqdn' => 'https://app.example.com',
+        'preview_url_template' => '{{pr_id}}.{{domain}}',
+    ]);
+    $preview = createPreviewForPortTests($this->application, 6542, [
+        'fqdn' => 'https://APP.example.com/',
+    ]);
+
+    $preview->generate_preview_fqdn(keepExistingDomains: true);
+
+    expect($preview->fresh()->fqdn)->toBe('https://6542.app.example.com');
+});

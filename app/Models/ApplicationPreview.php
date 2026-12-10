@@ -320,6 +320,19 @@ class ApplicationPreview extends BaseModel
     }
 
     /**
+     * Whether two comma-separated domain lists have a domain in common (ports ignored).
+     */
+    private static function sharesDomain(?string $domains, ?string $otherDomains): bool
+    {
+        $normalize = fn (?string $list) => collect(explode(',', (string) $list))
+            ->map(fn (string $domain): string => trim($domain))
+            ->filter(fn (string $domain): bool => $domain !== '' && isValidDomainUrl($domain))
+            ->map(fn (string $domain): string => str(DomainPortOverrides::withoutPort($domain))->lower()->rtrim('/')->value());
+
+        return $normalize($domains)->intersect($normalize($otherDomains))->isNotEmpty();
+    }
+
+    /**
      * Set the preview domains from the preview URL template.
      *
      * With $keepExistingDomains, domains already stored on the preview (for example custom
@@ -327,7 +340,7 @@ class ApplicationPreview extends BaseModel
      */
     public function generate_preview_fqdn(bool $generateWithoutApplicationDomain = false, bool $keepExistingDomains = false)
     {
-        if ($keepExistingDomains && filled($this->fqdn)) {
+        if ($keepExistingDomains && filled($this->fqdn) && ! self::sharesDomain($this->fqdn, $this->application->fqdn)) {
             $normalized = DomainPortOverrides::normalize($this->fqdn, $this->domain_port_overrides);
             $this->fqdn = $normalized['fqdn'];
             $this->domain_port_overrides = $normalized['overrides'];
@@ -409,6 +422,11 @@ class ApplicationPreview extends BaseModel
             $existingPreviewDomains = $keepExistingDomains
                 ? DomainPortOverrides::normalize(getComposeServiceDomainString($previewDomains, $service_name), $this->domain_port_overrides)
                 : ['fqdn' => null, 'overrides' => null];
+            // A preview never keeps a domain of the application: its proxy router would take the application's traffic.
+            if (filled($existingPreviewDomains['fqdn'])
+                && self::sharesDomain($existingPreviewDomains['fqdn'], getComposeServiceDomainString($applicationDomains, $service_name))) {
+                $existingPreviewDomains = ['fqdn' => null, 'overrides' => null];
+            }
             if (filled($existingPreviewDomains['fqdn'])) {
                 $docker_compose_domains = putComposeServiceDomain(
                     $docker_compose_domains,
